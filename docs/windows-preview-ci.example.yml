@@ -1,0 +1,53 @@
+name: Windows preview QA
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.405'
+      - run: rustup default 1.99.1-x86_64-pc-windows-msvc
+      - run: dotnet run --project tests/GlassNest.Tests -c Release
+      - run: cargo build --manifest-path native-compositor/Cargo.toml --release --locked
+      - run: native-compositor/target/release/glassnest-compositor.exe --self-test
+      - run: native-compositor/target/release/glassnest-compositor.exe --panel-self-test
+      - run: dotnet publish src/GlassNest -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o out
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          Copy-Item native-compositor/target/release/glassnest-compositor.exe out/
+          Copy-Item README.md, LICENSE, CHANGELOG.md, THIRD-PARTY-NOTICES.md, WINDOWS-ACCEPTANCE.md out/
+          New-Item -ItemType Directory out/licenses | Out-Null
+          ./scripts/Collect-NativeNotices.ps1 -Destination out/licenses/native
+          Copy-Item third-party/smooth-motion/LICENSE-MIT out/licenses/SMOOTH-MOTION-LICENSE.txt
+          $assets=Get-Content src/GlassNest/obj/project.assets.json -Raw | ConvertFrom-Json
+          $root=($assets.packageFolders.PSObject.Properties.Name | Select-Object -First 1)
+          foreach($name in @('microsoft.netcore.app.runtime.win-x64','microsoft.netcore.app.host.win-x64','microsoft.windowsdesktop.app.runtime.win-x64')) {
+              $matches=@($assets.libraries.PSObject.Properties.Name | Where-Object { $_ -like "$name/*" })
+              if($matches.Count -eq 1){ $pkgDir=Join-Path $root ($matches[0].ToLowerInvariant()) }
+              else {
+                  # Resolve from the exact single installed runtime version;
+                  # fail closed on ambiguity rather than picking the newest blindly.
+                  $versions=@(Get-ChildItem -LiteralPath (Join-Path $root $name) -Directory)
+                  if($versions.Count -ne 1){throw "Ambiguous runtime version for $name"}
+                  $pkgDir=$versions[0].FullName
+              }
+              $files=@(Get-ChildItem -LiteralPath $pkgDir -File | Where-Object {$_.Name -match '^(LICENSE|THIRD.PARTY.NOTICES|NOTICE)'})
+              if(!$files.Count){throw "Missing runtime notices for $name"}
+              $sub=Join-Path 'out/licenses' $name
+              New-Item -ItemType Directory $sub | Out-Null
+              foreach($file in $files){Copy-Item -LiteralPath $file.FullName -Destination $sub}
+          }
+          Get-ChildItem out -Filter *.pdb | Remove-Item
+          Compress-Archive out/* Lilt-win-x64-preview.zip
+          (Get-FileHash Lilt-win-x64-preview.zip -Algorithm SHA256).Hash + '  Lilt-win-x64-preview.zip' | Set-Content SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Lilt-win-x64-preview
+          path: |
+            Lilt-win-x64-preview.zip
+            SHA256SUMS.txt

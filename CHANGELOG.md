@@ -1,0 +1,9 @@
+# Changelog
+
+## v0.1.0-preview — 2027-01-01
+
+- Native rounded desktop folders with local glass, actual shell icons, direct launch, smooth compact/expanded transition, hover feedback and calm scroll.
+- Drag-and-save positioning, searchable settings, per-folder appearance and motion controls, reset and transactional editing.
+- Pick installed apps or files/folders, reorder and remove references without altering their originals.
+- Lower-memory native-mode manager, opaque launch tokens and verified owned cache cleanup.
+- Windows x64 portable preview. See WINDOWS-ACCEPTANCE.md for verified behavior and remaining limitations.

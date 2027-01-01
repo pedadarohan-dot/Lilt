@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF><UseWindowsForms>true</UseWindowsForms><EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <ImplicitUsings>disable</ImplicitUsings><Nullable>enable</Nullable><AssemblyName>Lilt</AssemblyName><RootNamespace>GlassNest</RootNamespace><Product>Lilt</Product><Description>Desktop folders for Windows</Description>
+    <ApplicationManifest>app.manifest</ApplicationManifest><ApplicationIcon>Assets/Lilt.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup><Resource Include="Assets/Lilt.ico"/></ItemGroup><ItemGroup><ProjectReference Include="../GlassNest.Core/GlassNest.Core.csproj" /></ItemGroup>
+</Project>
