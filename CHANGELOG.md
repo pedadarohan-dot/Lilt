@@ -1,5 +1,9 @@
 # Changelog
 
+## v0.1.2-preview - 2027-01-02
+
+- Fix classic Shell context menu remaining on screen after clicking outside. Native right-click hands foreground activation to the Lilt manager; the popup is shown only while its own window actually owns foreground, and cancels on app deactivation.
+
 ## v0.1.1-preview - 2027-01-02
 
 - Native classic Windows Shell menu for app shortcuts, files and packaged apps, including Properties where Windows supports it.

@@ -433,7 +433,7 @@ use windows::core::PCWSTR;
 use windows_numerics::Vector2;
 use std::cell::RefCell;
 struct NativeHost {
-    panel:PanelScene, desktop:bool, press:Option<(Hit,POINT,RECT)>, moved:bool, suppress_up:bool, tracking_leave:bool
+    panel:PanelScene, desktop:bool, manager_pid:u32, press:Option<(Hit,POINT,RECT)>, moved:bool, suppress_up:bool, tracking_leave:bool
 }
 thread_local!{static HOST:RefCell<Option<NativeHost>>=const{RefCell::new(None)};}
 fn emit(value:serde_json::Value){println!("{}",value);let _=std::io::stdout().flush();}
@@ -698,7 +698,19 @@ unsafe extern "system" fn host_proc(hwnd:HWND,msg:u32,wp:WPARAM,lp:LPARAM)->LRES
             HOST.with(|s|if let Some(h)=s.borrow_mut().as_mut(){
                 if h.press.is_some(){return}
                 match h.panel.visible_hit(x,y){
-                    Hit::Tile(i)=>{let _=h.panel.select(Some(i));if let Some(item)=h.panel.config.items.get(i){emit(json!({"kind":"context","key":item.key}));}},
+                    Hit::Tile(i)=>{
+                        let _=h.panel.select(Some(i));
+                        // The right-click is real user input in this process. Hand
+                        // foreground permission to our exact manager for the popup.
+                        // Never grant ASFW_ANY or change the panel's desktop anchor.
+                        if h.manager_pid!=0{
+                            if unsafe{AllowSetForegroundWindow(h.manager_pid)}.is_err(){
+                                let _=unsafe{SetForegroundWindow(hwnd)};
+                                let _=unsafe{AllowSetForegroundWindow(h.manager_pid)};
+                            }
+                        }
+                        if let Some(item)=h.panel.config.items.get(i){emit(json!({"kind":"context","key":item.key}));}
+                    },
                     Hit::Background=>{let _=h.panel.select(None);emit(json!({"kind":"edit"}));},
                     Hit::Outside=>{}
                 }
@@ -711,7 +723,7 @@ unsafe extern "system" fn host_proc(hwnd:HWND,msg:u32,wp:WPARAM,lp:LPARAM)->LRES
 }
 #[derive(Deserialize)]
 #[serde(rename_all="camelCase")]
-struct LaunchConfig{#[serde(flatten)] panel:Config,#[serde(default="default_left")] left:f64,#[serde(default="default_top")] top:f64}
+struct LaunchConfig{#[serde(flatten)] panel:Config,#[serde(default)] manager_pid:u32,#[serde(default="default_left")] left:f64,#[serde(default="default_top")] top:f64}
 fn default_left()->f64{60.} fn default_top()->f64{80.}
 pub fn run_config(gfx:Rc<Gfx>,path:&Path,desktop:bool)->Result<()>{
     let bytes=std::fs::read(path).map_err(Error::from)?;
@@ -754,7 +766,7 @@ pub fn run_config(gfx:Rc<Gfx>,path:&Path,desktop:bool)->Result<()>{
     let c=&gfx.compositor;let target=unsafe{c.cast::<ICompositorDesktopInterop>()?.CreateDesktopWindowTarget(hwnd,false)?};
     let root=c.CreateContainerVisual()?;root.SetRelativeSizeAdjustment(Vector2{X:1.,Y:1.})?;target.SetRoot(&root)?;
     root.Children()?.InsertAtTop(&panel.glass.root)?;panel._target=Some(target);
-    HOST.with(|s|*s.borrow_mut()=Some(NativeHost{panel,desktop,press:None,moved:false,suppress_up:false,tracking_leave:false}));
+    HOST.with(|s|*s.borrow_mut()=Some(NativeHost{panel,desktop,manager_pid:cfg.manager_pid,press:None,moved:false,suppress_up:false,tracking_leave:false}));
     unsafe{let _=ShowWindow(hwnd,if desktop{SW_SHOWNOACTIVATE}else{SW_SHOW});}
     if desktop{keep_on_desktop(hwnd);unsafe{SetTimer(Some(hwnd),DESKTOP_TIMER,DESKTOP_POLL_MS,None);}}
     emit(json!({"kind":"ready"}));

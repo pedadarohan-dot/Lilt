@@ -68,6 +68,8 @@ internal static class ShellShortcutMenu
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern bool AppendMenu(IntPtr menu,uint flags,UIntPtr id,string? text);
     [DllImport("user32.dll")] static extern uint TrackPopupMenuEx(IntPtr menu,uint flags,int x,int y,IntPtr owner,IntPtr parameters);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool EndMenu();
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd,uint msg,IntPtr w,IntPtr l);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd,int cmd);
     [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr menu);
@@ -111,6 +113,12 @@ internal static class ShellShortcutMenu
         HwndSourceHook? hook=null;
         try{
             source=Owner();IntPtr hwnd=source.Handle;
+            // Native context menus only dismiss correctly on outside click when
+            // the owner is foreground. Show/activate our own temporary toolwindow
+            // on the actual right-click; never open a non-foreground popup.
+            ShowWindow(hwnd,5);
+            SetForegroundWindow(hwnd);
+            if(GetForegroundWindow()!=hwnd)return;
             menu=CreatePopupMenu();if(menu==IntPtr.Zero)throw new InvalidOperationException("Could not create the Windows shortcut menu.");
             shell=Bind(entry);
             int result=shell?.QueryContextMenu(menu,0,First,Last,0)??-1;
@@ -120,12 +128,18 @@ internal static class ShellShortcutMenu
             AppendMenu(menu,0,(UIntPtr)Remove,"Remove from Lilt folder");
             var cm3=shell as IContextMenu3;var cm2=shell as IContextMenu2;
             hook=(IntPtr h,int msg,IntPtr w,IntPtr l,ref bool handled)=>{
+                // Windows normally ends the menu on deactivation; explicitly
+                // cancel on activation loss as a second safeguard.
+                if(msg==0x1C&&w==IntPtr.Zero){EndMenu();return IntPtr.Zero;}
                 if(msg is 0x117 or 0x2B or 0x2C or 0x120){
                     if(cm3!=null&&cm3.HandleMenuMsg2((uint)msg,w,l,out var response)>=0){handled=true;return response;}
                     if(cm2!=null&&cm2.HandleMenuMsg((uint)msg,w,l)>=0){handled=true;return IntPtr.Zero;}
                 }return IntPtr.Zero;
             };
-            source.AddHook(hook);ShowWindow(hwnd,4);SetForegroundWindow(hwnd);
+            source.AddHook(hook);
+            // Binding shell extensions may take time. A later user click can
+            // change foreground; do not steal it back or create a stuck menu.
+            if(GetForegroundWindow()!=hwnd)return;
             uint chosen=TrackPopupMenuEx(menu,0x100|2,at.X,at.Y,hwnd,IntPtr.Zero);
             PostMessage(hwnd,0,IntPtr.Zero,IntPtr.Zero);ShowWindow(hwnd,0);
             if(chosen==Remove){remove();return;}

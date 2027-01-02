@@ -38,7 +38,7 @@ internal sealed class NativePanelSession : IDisposable
             items.Add(new{name=entry.Name,key=assets.Register(entry),artwork=filename,artWidth=w,artHeight=h});
         }
         string config=assets.CreatePath("panel.json");
-        File.WriteAllText(config,JsonSerializer.Serialize(new{id=folder.Id.ToString("N"),name=folder.Name,columns=folder.Columns,rows=folder.Rows,iconSize=folder.IconSize,opacity=folder.Opacity,theme=folder.Theme,iconStyle=folder.IconStyle,motionStyle=folder.MotionStyle,motionSpeed=folder.MotionSpeed,scrollPace=folder.ScrollPace,hoverEffect=folder.HoverEffect,autoCollapse=folder.AutoCollapse,left=folder.Left,top=folder.Top,items}));
+        File.WriteAllText(config,JsonSerializer.Serialize(new{id=folder.Id.ToString("N"),managerPid=Environment.ProcessId,name=folder.Name,columns=folder.Columns,rows=folder.Rows,iconSize=folder.IconSize,opacity=folder.Opacity,theme=folder.Theme,iconStyle=folder.IconStyle,motionStyle=folder.MotionStyle,motionSpeed=folder.MotionSpeed,scrollPace=folder.ScrollPace,hoverEffect=folder.HoverEffect,autoCollapse=folder.AutoCollapse,left=folder.Left,top=folder.Top,items}));
         var start=new ProcessStartInfo(exe){UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true,WorkingDirectory=root};
         start.ArgumentList.Add(fixture?"--panel-fixture":"--panel");start.ArgumentList.Add(config);
         process=pending=new Process{StartInfo=start,EnableRaisingEvents=true};

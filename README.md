@@ -2,7 +2,7 @@
 
 *Your desktop, loosely organized and beautifully still.*
 
-[Download the Windows preview](https://github.com/pedadarohan-dot/Lilt/releases/tag/v0.1.1-preview) · [MIT license](LICENSE)
+[Download the Windows preview](https://github.com/pedadarohan-dot/Lilt/releases/tag/v0.1.2-preview) · [MIT license](LICENSE)
 
 Lilt turns the apps, shortcuts and files you already have into compact, draggable desktop folders. Click the folder's glass to expand. Single-click an icon to select it, double-click to open, and right-click to show the actual classic Windows Shell context menu for that item. Drag icons to reorder them inside the folder. Your originals stay where they are unless you explicitly invoke a Windows Shell command that changes them.
 
@@ -14,7 +14,7 @@ Lilt turns the apps, shortcuts and files you already have into compact, draggabl
 
 ## Get started
 
-1. Download the Windows x64 ZIP from the [v0.1.1-preview release](https://github.com/pedadarohan-dot/Lilt/releases/tag/v0.1.1-preview). Verify its SHA-256 against the published checksum if desired.
+1. Download the Windows x64 ZIP from the [v0.1.2-preview release](https://github.com/pedadarohan-dot/Lilt/releases/tag/v0.1.1-preview). Verify its SHA-256 against the published checksum if desired.
 2. Extract the entire ZIP to a folder. Keep the executable, native helper and DLLs together.
 3. Open Lilt.exe. Create a folder, choose installed apps, browse files/folders and save.
 4. Drag the folder name to place it; opening, editing or collapsing keeps that anchor. Click its empty glass to expand, double-click icons to launch. Drag an icon onto another grid cell to reorder without shifting the folder. Right-click an icon for its Windows Shell menu (including Properties when provided by Windows); Remove from Lilt folder removes only the reference. Right-click the glass to edit the folder. Reopen settings from the notification area. Show desktop folders closes settings to save memory.
