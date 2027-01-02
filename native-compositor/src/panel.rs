@@ -159,7 +159,7 @@ impl TileVisual {
 }
 pub struct PanelScene {
     pub config:Config, pub glass:Glass, pub open:bool, pub motion:Motion,
-    palette:Palette, tiles:Vec<TileVisual>, header:Layer, hovered:Option<usize>, dpi_scale:f32, max_rows:usize, capacity_rows:usize, viewport:ContainerVisual, scroll_props:CompositionPropertySet, scroll_anim:Animated,
+    palette:Palette, tiles:Vec<TileVisual>, header:Layer, hovered:Option<usize>, selected:Option<usize>, dpi_scale:f32, max_rows:usize, capacity_rows:usize, viewport:ContainerVisual, scroll_props:CompositionPropertySet, scroll_anim:Animated,
     pub _target:Option<DesktopWindowTarget>, wallpaper:Option<WallpaperSurface>,
 }
 impl PanelScene{
@@ -209,21 +209,22 @@ impl PanelScene{
                 let b=rect((r.w-d)/2.,0.,d,d);
                 let radius=if circle{d/2.}else{5.};
                 p.fill_gradient(b,radius,&[(0.,Color::WHITE.alpha(0.14)),(1.,Color::WHITE.alpha(0.02))],false);
+                p.fill_gradient(rect(0.,d+2.,r.w,20.),5.,&[(0.,Color::WHITE.alpha(0.20)),(1.,Color::WHITE.alpha(0.08))],false);
                 if circle {p.stroke(b.inset(0.65,0.65),radius-0.65,1.3,Color::WHITE.alpha(0.88));}
             })?;
             visual.Children()?.InsertAtTop(&glow.visual)?;
-            let props=c.CreatePropertySet()?;props.InsertScalar(h!("amount"),0.)?;
+            let props=c.CreatePropertySet()?;props.InsertScalar(h!("amount"),0.)?;props.InsertScalar(h!("selected"),0.)?;
             let magnify=c.CreateExpressionAnimationWithExpression(h!("Vector3(1+0.06*h.amount,1+0.06*h.amount,1)"))?;
             magnify.SetReferenceParameter(h!("h"),&props)?;
             visual.StartAnimation(h!("Scale"),&magnify)?;
-            let shine=c.CreateExpressionAnimationWithExpression(h!("Clamp(h.amount,0,1)"))?;
+            let shine=c.CreateExpressionAnimationWithExpression(h!("Clamp(Max(h.amount,h.selected),0,1)"))?;
             shine.SetReferenceParameter(h!("h"),&props)?;
             glow.visual.StartAnimation(h!("Opacity"),&shine)?;
             visual.SetOpacity(if n<config.visible(){1.}else{0.})?;
             scrolling.Children()?.InsertAtTop(&visual)?;
             tiles.push(TileVisual{visual,props,amount:Animated::new(0.)});
         }
-        let mut scene=Self{config,glass,open:false,motion,palette,tiles,header,hovered:None,dpi_scale,max_rows,capacity_rows:max_rows,viewport,scroll_props,scroll_anim:Animated::new(0.),_target:None,wallpaper:None};
+        let mut scene=Self{config,glass,open:false,motion,palette,tiles,header,hovered:None,selected:None,dpi_scale,max_rows,capacity_rows:max_rows,viewport,scroll_props,scroll_anim:Animated::new(0.),_target:None,wallpaper:None};
         scene.update_header()?;scene.glass.move_to(scene.shape(false),None)?;scene.glass.show()?;Ok(scene)
     }
     pub fn size(&self)->(f32,f32){let(w,h)=self.config.size_rows(self.capacity_rows);((w+PAD*2.)*self.dpi_scale,(h+PAD*2.)*self.dpi_scale)}
@@ -253,7 +254,7 @@ impl PanelScene{
         self.header.visual.SetOffset(Vector3{X:(PAD+22.)*self.dpi_scale,Y:(PAD+14.)*self.dpi_scale,Z:0.})
     }
     pub fn toggle(&mut self)->Result<()> {
-        self.set_hover(None)?;
+        self.set_hover(None)?;self.select(None)?;
         self.open=!self.open;
         let c=self.viewport.Compositor()?;
         drive(&c,&self.scroll_props,h!("position"),&mut self.scroll_anim,0.,None,Instant::now())?;
@@ -300,9 +301,47 @@ impl PanelScene{
         let position=(self.scroll_anim.value(Instant::now())/self.dpi_scale).max(0.);
         self.config.hit_view(x,y+position,self.config.total_rows(),0)
     }
+    fn select(&mut self,next:Option<usize>)->Result<()> {
+        if self.selected==next{return Ok(())}
+        if let Some(i)=self.selected{if let Some(t)=self.tiles.get(i){t.props.InsertScalar(h!("selected"),0.)?;}}
+        if let Some(i)=next{if let Some(t)=self.tiles.get(i){t.props.InsertScalar(h!("selected"),1.)?;}}
+        self.selected=next;Ok(())
+    }
+    // Unlike click hit-testing, the entire grid cell is a drop target.
+    // Clamp the last partially-filled row to the last item.
+    fn drop_index(&self,x:f32,y:f32)->Option<usize>{
+        if self.config.items.is_empty()||self.visible_hit(x,y)==Hit::Outside{return None}
+        let step=self.config.step();
+        let px=x/self.dpi_scale-(PAD+22.);
+        let py=y/self.dpi_scale-(PAD+46.);
+        let rows=if self.open{self.max_rows}else{self.config.rows};
+        if px<0.||py<0.||px>=self.config.columns as f32*step||py>=rows as f32*step{return None}
+        let row=((py+self.scroll_anim.value(Instant::now())/self.dpi_scale).max(0.)/step).floor() as usize;
+        let index=row*self.config.columns+(px/step).floor() as usize;
+        Some(index.min(self.config.items.len()-1))
+    }
+    fn tile_offset(&self,i:usize,dx:f32,dy:f32)->Result<()> {
+        if let Some(tile)=self.tiles.get(i){
+            let r=self.config.tile(i);
+            tile.visual.SetOffset(Vector3{X:(r.x-PAD-22.)*self.dpi_scale+dx,Y:(r.y-PAD-46.)*self.dpi_scale+dy,Z:0.})?;
+        }Ok(())
+    }
+    fn reorder(&mut self,from:usize,to:usize)->Result<()> {
+        if from==to||from>=self.tiles.len()||to>=self.tiles.len(){return Ok(())}
+        self.set_hover(None)?;self.select(None)?;
+        let item=self.config.items.remove(from);self.config.items.insert(to,item);
+        let tile=self.tiles.remove(from);self.tiles.insert(to,tile);
+        for (n,t) in self.tiles.iter().enumerate(){
+            let r=self.config.tile(n);
+            t.visual.SetOffset(Vector3{X:(r.x-PAD-22.)*self.dpi_scale,Y:(r.y-PAD-46.)*self.dpi_scale,Z:0.})?;
+            t.visual.StopAnimation(h!("Opacity"))?;
+            t.visual.SetOpacity(if self.open||n<self.config.visible(){1.}else{0.})?;
+        }
+        self.select(Some(to))
+    }
     pub fn on_hit(&mut self,x:f32,y:f32,double:bool)->Result<Action>{
         let a=action(self.visible_hit(x,y),double);
-        match a{Action::Toggle=>self.toggle()?,Action::Select(i)=>if self.config.hover_effect{self.set_hover(Some(i))?},_=>{}}
+        match a{Action::Toggle=>self.toggle()?,Action::Select(i)=>{self.select(Some(i))?;if self.config.hover_effect{self.set_hover(Some(i))?}},_=>{}}
         Ok(a)
     }
 }
@@ -346,6 +385,14 @@ pub fn self_test(gfx:Rc<Gfx>)->Result<()>{
         assert_eq!(panel.config.hit(a.cx(),a.y+panel.config.icon_size+1.,false),Hit::Background,"gap below icon must expand");
         assert_eq!(panel.visible_hit(PAD+1.,PAD+1.),Hit::Outside,"rounded corner must not activate");
         assert_eq!(panel.on_hit(a.cx(),a.cy(),false)?,Action::Select(0));assert!(!panel.open);
+        assert_eq!(panel.selected,Some(0));panel.hover_at(PAD+50.,PAD+20.)?;assert_eq!(panel.selected,Some(0),"selection persists on mouse leave");
+        let initial=panel.config.items[0].key.clone();let target=panel.config.tile(2);
+        assert_eq!(panel.drop_index(target.x+1.,target.y+1.),Some(2),"whole grid cell accepts drop");
+        let origin=panel.shape(false).rect;panel.reorder(0,2)?;
+        assert_eq!(panel.config.items[2].key,initial);assert_eq!(panel.selected,Some(2));assert!(!panel.open);
+        let restored=panel.shape(false).rect;assert_eq!((origin.x,origin.y,origin.w,origin.h),(restored.x,restored.y,restored.w,restored.h));
+        panel.reorder(2,0)?;assert_eq!(panel.config.items[0].key,initial);
+        println!("PASS: persistent selection, whole-cell drag reorder, unchanged folder bounds");
         assert_eq!(panel.on_hit(a.cx(),a.cy(),true)?,Action::Launch(0));assert!(!panel.open);
         let extra=panel.config.tile(9);assert_ne!(panel.config.hit(extra.cx(),extra.cy(),false),Hit::Tile(9));
         assert_eq!(panel.on_hit(PAD+50.,PAD+20.,false)?,Action::Toggle);assert!(panel.open);
@@ -589,7 +636,8 @@ unsafe extern "system" fn host_proc(hwnd:HWND,msg:u32,wp:WPARAM,lp:LPARAM)->LRES
             if let Ok(hand)=h.panel.hover_at(x,y){cursor_for_icon(hand);}
             if let Some((hit,pt,wr))=h.press.as_ref(){
                 let mut now=POINT::default();if unsafe{GetCursorPos(&mut now)}.is_ok(){let(dx,dy)=(now.x-pt.x,now.y-pt.y);
-                    if dx.abs()>5||dy.abs()>5 {h.moved=true;let _=h.panel.set_hover(None);}
+                    if dx.abs()>=unsafe{GetSystemMetrics(SM_CXDRAG)}.max(1)||dy.abs()>=unsafe{GetSystemMetrics(SM_CYDRAG)}.max(1) {h.moved=true;let _=h.panel.set_hover(None);}
+                    if h.moved {if let Hit::Tile(i)=*hit{let _=h.panel.tile_offset(i,dx as f32,dy as f32);}}
                     if h.moved&&*hit==Hit::Background{
                         let (left,top)=work_origin(wr.left+dx,wr.top+dy,h.panel.shape(false));
                         let _=unsafe{SetWindowPos(hwnd,None,left,top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE)};
@@ -598,7 +646,7 @@ unsafe extern "system" fn host_proc(hwnd:HWND,msg:u32,wp:WPARAM,lp:LPARAM)->LRES
             }});LRESULT(0)
         },
         WM_LBUTTONDBLCLK=>{
-            HOST.with(|s|if let Some(h)=s.borrow_mut().as_mut(){h.suppress_up=true;h.press=None;handle_action(hwnd,h,x,y,true)});
+            HOST.with(|s|if let Some(h)=s.borrow_mut().as_mut(){h.suppress_up=true;h.press=None;if let Hit::Tile(i)=h.panel.visible_hit(x,y){if h.panel.selected==Some(i){handle_action(hwnd,h,x,y,true)}else{let _=h.panel.select(Some(i));}}});
             LRESULT(0)
         },
         WM_LBUTTONUP=>{
@@ -615,10 +663,16 @@ unsafe extern "system" fn host_proc(hwnd:HWND,msg:u32,wp:WPARAM,lp:LPARAM)->LRES
                                 emit(json!({"kind":"move","left":r.left as f64/h.panel.dpi_scale as f64,"top":r.top as f64/h.panel.dpi_scale as f64}));
                             }
                         },
-                        Hit::Tile(from)=>if let Hit::Tile(to)=h.panel.visible_hit(x,y){if from!=to{emit(json!({"kind":"reorder","from":from,"to":to}));}},
+                        Hit::Tile(from)=>{
+                            let _=h.panel.tile_offset(from,0.,0.);
+                            if let Some(to)=h.panel.drop_index(x,y){if from!=to{
+                                let key=h.panel.config.items[from].key.clone();
+                                if h.panel.reorder(from,to).is_ok(){emit(json!({"kind":"reorder","key":key,"to":to}));}
+                            }}
+                        },
                         _=>{}
                     }}
-                } else {handle_action(hwnd,h,x,y,false);}
+                } else if let Some((hit,_,_))=source {if hit==h.panel.visible_hit(x,y){handle_action(hwnd,h,x,y,false);}}
             });
             let _=unsafe{ReleaseCapture()};
             LRESULT(0)
@@ -626,9 +680,11 @@ unsafe extern "system" fn host_proc(hwnd:HWND,msg:u32,wp:WPARAM,lp:LPARAM)->LRES
         WM_CANCELMODE|WM_CAPTURECHANGED=>{
             HOST.with(|s|if let Ok(mut state)=s.try_borrow_mut(){if let Some(h)=state.as_mut(){
                 if h.moved {
-                    if let Some((Hit::Background,_,origin))=h.press.take(){
-                        let _=unsafe{SetWindowPos(hwnd,None,origin.left,origin.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE)};
-                    }
+                    if let Some((hit,_,origin))=h.press.take(){match hit{
+                        Hit::Background=>{let _=unsafe{SetWindowPos(hwnd,None,origin.left,origin.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE)};},
+                        Hit::Tile(i)=>{let _=h.panel.tile_offset(i,0.,0.);},
+                        _=>{}
+                    }}
                 }
                 h.press=None;h.moved=false;h.suppress_up=false;let _=h.panel.set_hover(None);
             }});
@@ -638,7 +694,16 @@ unsafe extern "system" fn host_proc(hwnd:HWND,msg:u32,wp:WPARAM,lp:LPARAM)->LRES
         WM_EXITSIZEMOVE=>{HOST.with(|s|{if let Some(h)=s.borrow().as_ref(){if let Some(w)=&h.panel.wallpaper{let _=w.paint(hwnd);}}});LRESULT(0)},
         WM_MOUSEWHEEL=>{let delta=((wp.0>>16) as i16) as isize;HOST.with(|s|if let Some(h)=s.borrow_mut().as_mut(){let rows=h.panel.config.wheel_rows();let _=h.panel.scroll_by(-(delta as f32/120.).clamp(-2.,2.)*rows);});LRESULT(0)},
         WM_KEYDOWN=>{if wp.0==0x1b{HOST.with(|s|if let Some(h)=s.borrow_mut().as_mut(){dismiss(hwnd,h)});LRESULT(0)}else if wp.0==0x21||wp.0==0x22{HOST.with(|s|if let Some(h)=s.borrow_mut().as_mut(){let count=(h.panel.max_rows.saturating_sub(1)).max(1) as f32;let _=h.panel.scroll_by(if wp.0==0x21{-count}else{count});});LRESULT(0)}else{unsafe{DefWindowProcW(hwnd,msg,wp,lp)}}},
-        WM_RBUTTONUP=>{emit(json!({"kind":"edit"}));LRESULT(0)},
+        WM_RBUTTONUP=>{
+            HOST.with(|s|if let Some(h)=s.borrow_mut().as_mut(){
+                if h.press.is_some(){return}
+                match h.panel.visible_hit(x,y){
+                    Hit::Tile(i)=>{let _=h.panel.select(Some(i));if let Some(item)=h.panel.config.items.get(i){emit(json!({"kind":"context","key":item.key}));}},
+                    Hit::Background=>{let _=h.panel.select(None);emit(json!({"kind":"edit"}));},
+                    Hit::Outside=>{}
+                }
+            });LRESULT(0)
+        },
         WM_ERASEBKGND=>LRESULT(1),
         WM_DESTROY=>{let _=unsafe{KillTimer(Some(hwnd),OUTSIDE_TIMER)};let _=unsafe{KillTimer(Some(hwnd),DESKTOP_TIMER)};unsafe{PostQuitMessage(0)};LRESULT(0)},
         _=>unsafe{DefWindowProcW(hwnd,msg,wp,lp)}

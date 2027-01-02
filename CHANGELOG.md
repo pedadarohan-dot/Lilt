@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.1.1-preview - 2027-01-02
+
+- Native classic Windows Shell menu for app shortcuts, files and packaged apps, including Properties where Windows supports it.
+- Persistent single-click selection with distinct double-click launch and right-click selection.
+- Drag shortcuts to grid cells, with a moving icon and cancellation restoring its previous position. Order persists without restarting the native folder or moving its saved desktop anchor.
+
 ## v0.1.0-preview — 2027-01-01
 
 - Native rounded desktop folders with local glass, actual shell icons, direct launch, smooth compact/expanded transition, hover feedback and calm scroll.

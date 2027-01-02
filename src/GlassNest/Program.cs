@@ -16,6 +16,26 @@ internal sealed class Program
 {
     [STAThread] public static void Main(string[] args)
     {
+        if(args.Length==2&&args[0]=="--shortcut-menu-self-test"){
+            try{
+                var path=Path.GetFullPath(args[1]);if(!Directory.Exists(path))throw new IOException("Fixture directory required.");
+                var item=Path.Combine(path,"Menu fixture.txt");if(!File.Exists(item))throw new IOException("Fixture file required.");
+                var labels=ShellShortcutMenu.Inspect(Entry.FromPath(item));
+                File.WriteAllLines(Path.Combine(path,"menu-labels.txt"),labels);
+                if(labels.Length<2)throw new Exception("Shell returned insufficient commands.");
+                var link=Path.Combine(path,"Menu fixture.lnk");
+                if(File.Exists(link)){
+                    var links=ShellShortcutMenu.Inspect(Entry.FromPath(link));
+                    File.WriteAllLines(Path.Combine(path,"link-menu-labels.txt"),links);
+                    if(!links.Any(x=>x.Replace("&","").Contains("Properties",StringComparison.OrdinalIgnoreCase)))throw new Exception("The shortcut has no Properties command.");
+                }
+                var store=ShellShortcutMenu.Inspect(new Entry("Calculator","Microsoft.WindowsCalculator_8wekyb3d8bbwe!App",true));
+                File.WriteAllLines(Path.Combine(path,"store-menu-labels.txt"),store);
+                if(store.Length<1)throw new Exception("Packaged app menu was empty.");
+                File.WriteAllText(Path.Combine(path,"PASS.txt"),"Windows generated actual file, app shortcut and packaged app menus.");
+            }catch(Exception ex){File.WriteAllText(Path.Combine(args[1],"FAIL.txt"),ex.ToString());Environment.ExitCode=1;}
+            return;
+        }
         if(args.Length==2&&args[0]=="--settings-self-test"){
             try{SettingsDiagnostic.Run(args[1]);Environment.ExitCode=0;}
             catch(Exception ex){try{File.WriteAllText(Path.Combine(args[1],"FAIL.txt"),ex.ToString());}catch{}Environment.ExitCode=1;}
@@ -97,7 +117,17 @@ internal sealed class Controller : IDisposable
             if(!e.TryGetProperty("kind",out var kind))return;
             switch(kind.GetString()){
                 case "launch":var key=e.GetProperty("key").GetString();var item=nativeWindows.TryGetValue(f.Id,out var active)?active.ResolveLaunch(key):null;if(item!=null&&f.Items.Contains(item))WindowsShell.Launch(item);break;
-                case "reorder":int from=e.GetProperty("from").GetInt32(),to=e.GetProperty("to").GetInt32();if(from>=0&&to>=0&&from<f.Items.Count&&to<f.Items.Count){f.Move(from,to);Save();RefreshWindow(f);}break;
+                case "context":
+                    var menuKey=e.GetProperty("key").GetString();
+                    var menuItem=nativeWindows.TryGetValue(f.Id,out var menuSession)?menuSession.ResolveLaunch(menuKey):null;
+                    if(menuItem!=null&&f.Items.Contains(menuItem))ShellShortcutMenu.Show(menuItem,()=>{if(f.Items.Remove(menuItem)){Save();RefreshWindow(f);}});
+                    break;
+                case "reorder":
+                    var dragKey=e.GetProperty("key").GetString();
+                    var dragItem=nativeWindows.TryGetValue(f.Id,out var dragSession)?dragSession.ResolveLaunch(dragKey):null;
+                    int from=dragItem==null?-1:f.Items.IndexOf(dragItem),to=e.GetProperty("to").GetInt32();
+                    if(from>=0&&to>=0&&to<f.Items.Count){f.Move(from,to);Save();}
+                    break;
                 case "move":double l=e.GetProperty("left").GetDouble(),t=e.GetProperty("top").GetDouble();if(double.IsFinite(l)&&double.IsFinite(t)&&Math.Abs(l)<1000000&&Math.Abs(t)<1000000){f.Left=l;f.Top=t;Save();}break;
                 case "ready":manager?.Refresh();break;
                 case "edit":ShowManager();Edit(f);break;

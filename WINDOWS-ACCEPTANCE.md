@@ -19,3 +19,8 @@ Tests ran on one actual Windows laptop and isolated app-owned fixtures, never ag
 - Cached wallpaper is primary-monitor Fill style; other wallpaper modes/change handling and live backdrop parity are not yet validated.
 - Frame pacing, contrast themes, long-running stress, fresh installs on different hardware and unsigned-download experience require broader validation.
 - Source and binary package contain the third-party notices and no personal layout, icon cache or user file paths. Preview is not production certification.
+
+## Jan 2 v0.1.1-preview interaction validation
+- Core 43 checks passed. Native compositor self-tests passed, including persistent selection, whole-cell reorder, preserved folder bounds, scroll, DPI hit geometry and animation continuity. Reorder is saved using the existing opaque item identity and preserves the native panel instance.
+- On the test laptop, actual Windows Shell menu inspection returned Open, Open file location, Run as administrator, Copy and Properties for a disposable .lnk. A disposable text file and Calculator AppsFolder also supplied native menu commands. Packaged apps expose only their Windows-provided verbs (Calculator did not offer Properties). Classic Shell menu, not the Windows 11 Explorer-only compact menu.
+- Published candidate's settings and memory diagnostics passed. Interactive click/drag/menu invocation could not be independently observed because the desktop-control connection timed out; this remains a preview, not verified click-level parity. No original file or app was changed by the tests.

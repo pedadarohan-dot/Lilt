@@ -187,9 +187,14 @@ internal sealed class FolderWindow : Window
         tile.LostMouseCapture+=(_,_)=>pressed=false;
         tile.KeyDown+=(_,e)=>{if(e.Key==Key.Enter){Launch(entry,tile);e.Handled=true;}};
         tile.AllowDrop=true;tile.DragOver+=OnDragOver;tile.Drop+=(_,e)=>{if(HandleDrop(e,index))e.Handled=true;};
-        var menu=new ContextMenu();AddMenu(menu,"Open "+entry.Name,()=>Launch(entry,tile));
-        AddMenu(menu,"Remove from folder",()=>{folder.Items.Remove(entry);Refresh();controller.Save();});
-        tile.ContextMenu=menu;return tile;
+        tile.MouseRightButtonUp+=(_,e)=>{
+            e.Handled=true;
+            if(selected!=null&&selected!=tile)selected.Background=Brushes.Transparent;
+            selected=tile;tile.Background=picked;
+            try{ShellShortcutMenu.Show(entry,()=>{folder.Items.Remove(entry);Refresh();controller.Save();});}catch(Exception ex){MessageBox.Show(this,"Could not open the Windows shortcut menu. "+ex.Message,"Lilt",MessageBoxButton.OK,MessageBoxImage.Warning);}
+        };
+        tile.ContextMenuOpening+=(_,e)=>e.Handled=true;
+        return tile;
     }
     void Launch(Entry entry,Border tile)
     {
